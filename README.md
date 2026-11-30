@@ -65,4 +65,61 @@ navtool apply <ванильный navmesh.dat> <spec.txt> <новый navmesh.da
 - `navmesh.dat` с `example-spec.txt`, вставленный в `assets.pak` (новые данные дописаны в конец, запись указывает на них — то же, что делает `reimport2`): армия проходит насквозь Кортию (T2, запад → восток) и Стромкапп (T1, север → юг); в город не заходит.
 - Сам `.bat`/quickbms `reimport2` здесь не проверялся — это ваш рабочий процесс.
 
+## Редактирование регионов, виноградников и кораблей (`v1.1.0`)
+
+Новые команды работают **целиком через `res2.pak` (или `res1.pak`)**, без правки `content.pak` и `hlboot.dat`:
+
+```
+navtool pak-extract <in.pak> <путь/внутри> <out>     достать один файл из любого Heaps .pak (включая content.pak)
+navtool pak-build   <out.pak> <папка>                собрать Heaps PAK v0 (например, res2.pak)
+navtool prefab-json <in.prefab> <out.json>           распаковать HBSON .prefab/.l3d в читаемый UTF-8 JSON
+navtool spray-info  <content.dat> [splitSize]        показать кол-во инстансов, границы и splitID файла meshSpray
+navtool world       <in.prefab> <spec.txt> <out.prefab> [out-dat-dir]
+                                                     добавить поля, корабли и замену meshSpray по spec-файлу
+```
+
+Директивы `world-spec.txt` (`#` — комментарий):
+
+- `field x y z size rotZ [wheat|wheat2|green|green2|vines|vines2]` — декаль поля (`advancedDecal`, `renderMode: "Terrain"`).
+- `ship name <merchant|irhien|pirate|legion|path.prefab> speed z x1 y1 x2 y2 [...]` — декоративный корабль на замкнутой кривой (`type: "fx"`, `loop: true`, без `hlboot.dat` и навмеша).
+- `spray-clone name src.dat split model1,model2,... [expr]` — клонировать 30-байтный `meshSpray` `content.dat` с заменой моделей (требует `out-dat-dir`, пишет `<out-dat-dir>/<name>/content.dat` с `dynamicObject: true` и опционально добавляет `setObjectVisible` в `SettingManager.onInit()`).
+- `hide-spray sprayName split src.dat stem1,stem2,... [expr]` — вычислить имена всех `quadTree`-батчей ванильного `meshSpray` и скрыть/переключать их через `setObjectVisible` в `SettingManager.onInit()` (по умолчанию `false`; для сюжетной переменной передайте имя вроде `globals.vertruseBlight`, `navtool` сам обернёт в `(<expr>) == true`, т.к. `setObjectVisible` трактует `null` как `true`).
+
+### Пример: пшеница + живые виноградники в Вертрузе и корабли у Тилтрена
+
+```powershell
+# 1. Достать исходники (Region.prefab брать из res1.pak, если используется WR)
+navtool pak-extract res.pak     content/regions/Gosenberg_1/POI/RegionGosenberg1.prefab RegionGosenberg1.prefab
+navtool pak-extract res1.pak    content/regions/Alazar_Aneding/POI/Region.prefab        Region.prefab
+navtool pak-extract content.pak prefabs/lighting/worldmap.dat/dead_vines/content.dat    dead_vines.dat
+
+# 2. Применить spec-файлы в папку сборки пака
+navtool world RegionGosenberg1.prefab vertruse-spec.txt `
+  pakroot/content/regions/Gosenberg_1/POI/RegionGosenberg1.prefab `
+  pakroot/content/regions/Gosenberg_1/POI/RegionGosenberg1.dat
+navtool world Region.prefab tiltren-spec.txt `
+  pakroot/content/regions/Alazar_Aneding/POI/Region.prefab
+
+# 3. Собрать res2.pak (положить рядом с res1.pak)
+navtool pak-build res2.pak pakroot
+```
+
+Пример `vertruse-spec.txt`:
+
+```
+field 2755 1510 14.5 55 25 wheat
+field 2750 1565 14.5 52 110 wheat2
+spray-clone vertruse_healthy_vines dead_vines.dat 128 assets/worldmap/props/vines/vines02.FBX,assets/worldmap/props/vines/vines03.FBX !globals.vertruseBlight
+hide-spray  dead_vines 128 dead_vines.dat dead_vines01,dead_vines02,dead_vines03,dead_vines04,dead_vines05 globals.vertruseBlight
+```
+
+Пример `tiltren-spec.txt`:
+
+```
+ship tiltren_merchant merchant 12 0 2255 2285 2335 2285 2350 2335 2245 2335
+ship tiltren_guard    irhien   10 0 2345 2275 2265 2275 2255 2315 2340 2315
+```
+
+Проверено в живой игре (`Wartales 1.0.48274`, `res2.pak`): поля у `G1ArenaMill`, полное скрытие всех 5 835 ванильных `dead_vines` с заменой на `vertruse_healthy_vines` и зацикленное плавание обоих кораблей у южного берега Тилтрена.
+
 Сборка из исходников: Go 1.22+, `go build`.
