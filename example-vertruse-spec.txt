@@ -1,0 +1,11 @@
+# Пшеничные поля рядом с мельницей Вертруза G1ArenaMill (2714.1, 1531.3, 14.5)
+field 2755 1510 14.5 55 25 wheat
+field 2750 1565 14.5 52 110 wheat2
+field 2722 1568 14.5 48 75 wheat
+field 2670 1495 14.5 50 165 wheat2
+
+# Замена всех 5 835 сухих лоз Вертруза (dead_vines) на зелёные виноградники.
+# Переключаются флагом globals.vertruseBlight (пока не задан — виноградники зелёные;
+# когда сюжет выставит globals.vertruseBlight = true — появятся сухие, зелёные скроются).
+spray-clone vertruse_healthy_vines dead_vines.dat 128 assets/worldmap/props/vines/vines02.FBX,assets/worldmap/props/vines/vines03.FBX !globals.vertruseBlight
+hide-spray  dead_vines 128 dead_vines.dat dead_vines01,dead_vines02,dead_vines03,dead_vines04,dead_vines05 globals.vertruseBlight

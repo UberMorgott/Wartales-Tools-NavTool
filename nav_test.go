@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"image/color"
 	"image/png"
+	"math"
 	"os"
 	"path/filepath"
 	"strings"
@@ -69,7 +70,7 @@ func TestBridge(t *testing.T) {
 	if err != nil || len(m2.Cells) != 9 || !bytes.Equal(m2.Bytes(), m.Bytes()) {
 		t.Fatal("edited mesh does not survive a round trip", err)
 	}
-	if hs := strip().Holes(); len(hs) != 1 || hs[0].Area != 1 || hs[0].Center != [2]float64{1.5, 1.5} {
+	if hs := strip().Holes(); len(hs) != 1 || hs[0].Area != 1 || math.Abs(hs[0].Center[0]-1.5) > 1e-12 || math.Abs(hs[0].Center[1]-1.5) > 1e-12 {
 		t.Fatalf("holes %+v", hs)
 	}
 	// the hole is gone now: a second bridge must not stack on the first

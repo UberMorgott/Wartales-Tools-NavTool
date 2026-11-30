@@ -65,61 +65,119 @@ navtool apply <ванильный navmesh.dat> <spec.txt> <новый navmesh.da
 - `navmesh.dat` с `example-spec.txt`, вставленный в `assets.pak` (новые данные дописаны в конец, запись указывает на них — то же, что делает `reimport2`): армия проходит насквозь Кортию (T2, запад → восток) и Стромкапп (T1, север → юг); в город не заходит.
 - Сам `.bat`/quickbms `reimport2` здесь не проверялся — это ваш рабочий процесс.
 
-## Редактирование регионов, виноградников и кораблей (`v1.1.0`)
+## Редактирование регионов: поля, виноградники и корабли (`v1.1.0`)
 
-Новые команды работают **целиком через `res2.pak` (или `res1.pak`)**, без правки `content.pak` и `hlboot.dat`:
+Начиная с `v1.1.0`, `navtool` умеет менять саму карту мира (добавлять пшеничные поля, динамически подменять массивы `meshSpray` вроде виноградников и запускать декоративные плавающие корабли в любом море/озере) **целиком через `res2.pak` (или `res1.pak`)**, без правки `content.pak`, `assets.pak` и `hlboot.dat`.
+
+### Что получается в игре (проверено в Wartales 1.0.48274)
+
+**1. Пшеничные поля у мельницы Вертруза + замена всех 5 835 сухих лоз на зелёные виноградники:**
+
+| Ваниль (сухие лозы, полей нет) | С `res2.pak` (`example-vertruse-spec.txt`) |
+|---|---|
+| ![до](docs/vertruse-before.png) | ![после](docs/vertruse-after.png) |
+
+Если скрыть новый слой зелёных лоз, под ним остаётся чистая земля — все 5 835 ванильных `dead_vines` скрыты полностью (без правки `content.pak`):
+
+![проверка скрытия сухих лоз](docs/vertruse-dead-hidden.png)
+
+**2. Плавающие корабли вне Белериона (залив на юге Тилтрена):**
+
+| Ваниль (пустой залив) | С `res2.pak` (`example-tiltren-spec.txt`) |
+|---|---|
+| ![до](docs/tiltren-ships-before.png) | ![после](docs/tiltren-ships.gif) |
+
+---
+
+### Новые команды
 
 ```
-navtool pak-extract <in.pak> <путь/внутри> <out>     достать один файл из любого Heaps .pak (включая content.pak)
+navtool pak-extract <in.pak> <путь/внутри> <out>     достать один файл из любого Heaps .pak (включая 9 ГБ content.pak)
 navtool pak-build   <out.pak> <папка>                собрать Heaps PAK v0 (например, res2.pak)
 navtool prefab-json <in.prefab> <out.json>           распаковать HBSON .prefab/.l3d в читаемый UTF-8 JSON
-navtool spray-info  <content.dat> [splitSize]        показать кол-во инстансов, границы и splitID файла meshSpray
+navtool spray-info  <content.dat> [splitSize]        показать кол-во инстансов, границы XY/Z и splitID файла meshSpray
 navtool world       <in.prefab> <spec.txt> <out.prefab> [out-dat-dir]
-                                                     добавить поля, корабли и замену meshSpray по spec-файлу
+                                                     применить world-spec к Region*.prefab (на входе HBSON или JSON)
 ```
 
-Директивы `world-spec.txt` (`#` — комментарий):
+> [!NOTE]
+> Движок Wartales читает `.prefab` и `.l3d` и в бинарном HBSON, и в обычном UTF-8 JSON. Поэтому `navtool prefab-json` и `navtool world` сразу выдают читаемый JSON, который можно открывать и править в любом текстовом редакторе.
 
-- `field x y z size rotZ [wheat|wheat2|green|green2|vines|vines2]` — декаль поля (`advancedDecal`, `renderMode: "Terrain"`).
-- `ship name <merchant|irhien|pirate|legion|path.prefab> speed z x1 y1 x2 y2 [...]` — декоративный корабль на замкнутой кривой (`type: "fx"`, `loop: true`, без `hlboot.dat` и навмеша).
-- `spray-clone name src.dat split model1,model2,... [expr]` — клонировать 30-байтный `meshSpray` `content.dat` с заменой моделей (требует `out-dat-dir`, пишет `<out-dat-dir>/<name>/content.dat` с `dynamicObject: true` и опционально добавляет `setObjectVisible` в `SettingManager.onInit()`).
-- `hide-spray sprayName split src.dat stem1,stem2,... [expr]` — вычислить имена всех `quadTree`-батчей ванильного `meshSpray` и скрыть/переключать их через `setObjectVisible` в `SettingManager.onInit()` (по умолчанию `false`; для сюжетной переменной передайте имя вроде `globals.vertruseBlight`, `navtool` сам обернёт в `(<expr>) == true`, т.к. `setObjectVisible` трактует `null` как `true`).
+---
 
-### Пример: пшеница + живые виноградники в Вертрузе и корабли у Тилтрена
+### Формат `world-spec.txt` (`#` — комментарий)
+
+#### 1. Поля (`field`)
+```
+field <x> <y> <z> <size> <rotZ> [variant]
+```
+Добавляет наземную декаль поля (`advancedDecal`, `renderMode: "Terrain"` — сама ложится по рельефу, навмеш не ломает, тени динамические).
+- `x y z` — мировые координаты (для `z` достаточно высоты примерно рядом с землёй, глубина проекции `50`).
+- `size` — размер поля (обычно `40`–`60`), `rotZ` — поворот в градусах (`0`–`360`).
+- `variant`: `wheat` (золотая пшеница, как в Тилтрене), `wheat2`, `green`, `green2` (зелёные поля Артеса), `vines`, `vines2` (грядки виноградников).
+
+#### 2. Замена `meshSpray` — виноградники и растительность (`spray-clone` + `hide-spray`)
+```
+spray-clone <имя> <исходный.dat> <split> <model1,model2,...> [условие_видимости]
+hide-spray  <имя_ванильного> <split> <исходный.dat> <stem1,stem2,...> [условие_видимости]
+```
+- **`spray-clone`** берёт 30-байтный бинарный `content.dat` (например, `dead_vines/content.dat` из `content.pak` — там уже лежат точные мировые `x, y, z` всех 5 835 кустов Вертруза), клонирует его в `<out-dat-dir>/<имя>/content.dat` с равномерным распределением новых моделей (`vines02.FBX,vines03.FBX`), добавляет в префаб узел `meshSpray` с `dynamicObject: true` и (если задано условие) прописывает `setObjectVisible` в `SettingManager.onInit()`.
+- **`hide-spray`** по исходному `content.dat` вычисляет точные имена всех `QuadTree`-батчей ванильного `meshSpray` (`<имя>_<stem>_{splitID}`) и прописывает их скрытие/переключение в `SettingManager.onInit()`.
+- **Как привязать к сюжету (до/после мора в Вертрузе):**
+  - В примере [example-vertruse-spec.txt](example-vertruse-spec.txt) переданы `!globals.vertruseBlight` (для зелёных) и `globals.vertruseBlight` (для сухих).
+  - Пока сюжетный флаг `globals.vertruseBlight` не выставлен — видны только зелёные виноградники. Как только в диалоге/квесте скрипт выполнит `globals.vertruseBlight = true;` (и вызовет `setObjectVisible` или перезайдёт в карту) — зелёные скроются, а сухие появятся.
+  - Если нужна постоянная замена без сюжета — укажите `true` для `spray-clone` и `false` (или ничего) для `hide-spray`.
+  - Важный нюанс движка: `setObjectVisible` трактует `null` как `true`, поэтому `navtool` автоматически оборачивает выражения вида `globals.foo` в `(globals.foo) == true`.
+
+#### 3. Плавающие корабли в любом море/озере (`ship`)
+```
+ship <имя> <модель> <скорость> <z> <x1> <y1> <x2> <y2> [x3 y3 ...]
+```
+Добавляет декоративный корабль, бесконечно плавающий по замкнутой гладкой петле (Catmull-Rom) носом по курсу. Работает в **любом** регионе, без правки `hlboot.dat`, водного навмеша и флага `WaterRegion`.
+- `модель`: `merchant` (трёхмачтовый торговый), `irhien` (ирхиенский с косыми парусами), `pirate` (пиратский), `legion` (легионский) — либо путь к своему `.prefab`.
+- `скорость`: мировых единиц в секунду (`8`–`14` выглядит естественно).
+- `z`: высота уровня воды (для океана в южных/западных регионах `z = 0`).
+- `x1 y1 x2 y2 ...`: минимум 2 точки маршрута (лучше 4–6 точек по овалу/восьмёрке в открытой воде).
+
+> [!IMPORTANT]
+> Это **декоративные** корабли (без столкновений, абордажа, динамической качки и кильватерного следа). Полноценные интерактивные NPC-корабли (`ent.Roaming`) привязаны к `Belerion_1` хардкодом в `hlboot.dat` (`ent.Roaming.init`), поэтому их нельзя выпустить в другие регионы без патча байткода.
+
+---
+
+### Пошаговая сборка `res2.pak` (пример)
+
+Готовые примеры лежат в репозитории: [example-vertruse-spec.txt](example-vertruse-spec.txt) и [example-tiltren-spec.txt](example-tiltren-spec.txt).
+
+1. **Достаньте исходные файлы из паков игры.** Если ставите поверх Wartales Remastered (`res1.pak`), берите `Region.prefab` Тилтрена именно из `res1.pak`, чтобы не потерять правки WR (а `RegionGosenberg1.prefab` в `res1.pak` не меняется, он берётся из `res.pak`):
 
 ```powershell
-# 1. Достать исходники (Region.prefab брать из res1.pak, если используется WR)
-navtool pak-extract res.pak     content/regions/Gosenberg_1/POI/RegionGosenberg1.prefab RegionGosenberg1.prefab
-navtool pak-extract res1.pak    content/regions/Alazar_Aneding/POI/Region.prefab        Region.prefab
-navtool pak-extract content.pak prefabs/lighting/worldmap.dat/dead_vines/content.dat    dead_vines.dat
+navtool pak-extract "D:\Steam\steamapps\common\Wartales\res.pak"     content/regions/Gosenberg_1/POI/RegionGosenberg1.prefab RegionGosenberg1.prefab
+navtool pak-extract "D:\Steam\steamapps\common\Wartales\res1.pak"    content/regions/Alazar_Aneding/POI/Region.prefab        Region.prefab
+navtool pak-extract "D:\Steam\steamapps\common\Wartales\content.pak" prefabs/lighting/worldmap.dat/dead_vines/content.dat    dead_vines.dat
+```
 
-# 2. Применить spec-файлы в папку сборки пака
-navtool world RegionGosenberg1.prefab vertruse-spec.txt `
+2. **Примените spec-файлы в чистую папку `pakroot`** (сохраняя точные пути внутри пака):
+
+```powershell
+navtool world RegionGosenberg1.prefab example-vertruse-spec.txt `
   pakroot/content/regions/Gosenberg_1/POI/RegionGosenberg1.prefab `
   pakroot/content/regions/Gosenberg_1/POI/RegionGosenberg1.dat
-navtool world Region.prefab tiltren-spec.txt `
-  pakroot/content/regions/Alazar_Aneding/POI/Region.prefab
 
-# 3. Собрать res2.pak (положить рядом с res1.pak)
+navtool world Region.prefab example-tiltren-spec.txt `
+  pakroot/content/regions/Alazar_Aneding/POI/Region.prefab
+```
+
+3. **Соберите `res2.pak` и положите в папку игры рядом с `res1.pak`:**
+
+```powershell
 navtool pak-build res2.pak pakroot
 ```
 
-Пример `vertruse-spec.txt`:
+4. **Как встроить в свой `res1.pak`:** просто перенесите получившиеся файлы из `pakroot/content/...` в дерево вашего `res1.pak` (отдельный `res2.pak` нужен только для быстрого теста без пересборки основного мода). Порядок загрузки паков в игре: `res.pak → res1.pak → res2.pak → assets.pak → content.pak → map.pak`, поэтому всё под `content/` из `res1.pak`/`res2.pak` перекрывает `res.pak`.
 
-```
-field 2755 1510 14.5 55 25 wheat
-field 2750 1565 14.5 52 110 wheat2
-spray-clone vertruse_healthy_vines dead_vines.dat 128 assets/worldmap/props/vines/vines02.FBX,assets/worldmap/props/vines/vines03.FBX !globals.vertruseBlight
-hide-spray  dead_vines 128 dead_vines.dat dead_vines01,dead_vines02,dead_vines03,dead_vines04,dead_vines05 globals.vertruseBlight
-```
-
-Пример `tiltren-spec.txt`:
-
-```
-ship tiltren_merchant merchant 12 0 2255 2285 2335 2285 2350 2335 2245 2335
-ship tiltren_guard    irhien   10 0 2345 2275 2265 2275 2255 2315 2340 2315
-```
-
-Проверено в живой игре (`Wartales 1.0.48274`, `res2.pak`): поля у `G1ArenaMill`, полное скрытие всех 5 835 ванильных `dead_vines` с заменой на `vertruse_healthy_vines` и зацикленное плавание обоих кораблей у южного берега Тилтрена.
+5. **Как подобрать координаты:**
+   - Города и ориентиры — в [docs/towns.md](docs/towns.md) и через `navtool prefab-json` по `Region*.prefab`.
+   - Контуры берегов, дорог и препятствий — через `navtool png navmesh.dat <x> <y> <радиус> map.png` (та же система мировых XY).
+   - Проверить границы любого ванильного `meshSpray` — `navtool spray-info dead_vines.dat 128`.
 
 Сборка из исходников: Go 1.22+, `go build`.
